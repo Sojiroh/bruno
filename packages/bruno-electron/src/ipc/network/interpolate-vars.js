@@ -44,6 +44,7 @@ const interpolateVars = (request, envVariables = {}, runtimeVariables = {}, proc
   const collectionVariables = request?.collectionVariables || {};
   const folderVariables = request?.folderVariables || {};
   const requestVariables = request?.requestVariables || {};
+  const iterationData = request?.runnerIteration?.data || {};
   const onUnresolved = getUnresolvedVariableCollector(request);
   // we clone envVars because we don't want to modify the original object
   envVariables = cloneDeep(envVariables);
@@ -72,6 +73,7 @@ const interpolateVars = (request, envVariables = {}, runtimeVariables = {}, proc
       ...folderVariables,
       ...requestVariables,
       ...oauth2CredentialVariables,
+      ...iterationData,
       ...runtimeVariables,
       ...promptVariables,
       process: {

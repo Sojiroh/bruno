@@ -116,7 +116,9 @@ Import Options:
 | --insecure                   | Allow insecure server connections                                             |
 | --tests-only                 | Only run requests that have tests                                             |
 | --bail                       | Stop execution after a failure of a request, test, or assertion               |
-| --csv-file-path              | CSV file to run the collection with                                           |
+| --csv-file-path [string]     | CSV file to iterate over: one iteration per row, its columns as variables     |
+| --json-file-path [string]    | JSON file (an array of objects) to iterate over: one iteration per object     |
+| --iteration-count [number]   | Number of iterations; defaults to one per row of the data file                |
 | --reporter--skip-all-headers | Skip all headers in the report                                                |
 | --reporter-skip-headers      | Skip specific headers in the report                                           |
 | --client-cert-config         | Client certificate configuration by passing a JSON file                       |

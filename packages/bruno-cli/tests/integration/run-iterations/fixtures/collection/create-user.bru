@@ -1,0 +1,38 @@
+meta {
+  name: create-user
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{host}}/users?name={{name}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "name": "{{name}}",
+    "job": "{{job}}"
+  }
+}
+
+assert {
+  res.body.body.job: eq {{job}}
+}
+
+tests {
+  const row = bru.runner.iterationData.get();
+
+  test("the script reads the row the request was sent with", function() {
+    expect(res.body.body).to.eql(row);
+    expect(decodeURIComponent(res.body.url)).to.equal('/users?name=' + row.name);
+    expect(bru.interpolate('{{name}} / {{job}}')).to.equal(row.name + ' / ' + row.job);
+  });
+
+  test("a value removed by a script is gone from the row", function() {
+    bru.runner.iterationData.unset('job');
+    expect(bru.runner.iterationData.has('job')).to.equal(false);
+    expect(bru.runner.iterationData.get()).to.eql({ name: row.name });
+  });
+}

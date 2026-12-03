@@ -10,6 +10,9 @@ const makeJUnitOutput = async (results, outputPath) => {
     }
   };
 
+  // Each iteration of a run repeats the same requests, so their suites are told apart by iteration.
+  const hasIterations = results.some((result) => result.iterationIndex > 0);
+
   results.forEach((result) => {
     const assertionTestCount = result.assertionResults ? result.assertionResults.length : 0;
     const preRequestTestCount = result.preRequestTestResults ? result.preRequestTestResults.length : 0;
@@ -19,7 +22,7 @@ const makeJUnitOutput = async (results, outputPath) => {
     const classname = stripExtension(result.path);
 
     const suite = {
-      '@name': result.name,
+      '@name': hasIterations ? `${result.name} (iteration ${(result.iterationIndex ?? 0) + 1})` : result.name,
       '@file': result.test.filename,
       '@errors': 0,
       '@failures': 0,

@@ -50,6 +50,7 @@ class TestRuntime {
       globalEnvironmentVariables,
       globalEnvironmentName: request?.globalEnvironmentName,
       oauth2CredentialVariables,
+      runnerIteration: request?.runnerIteration,
       collectionName,
       promptVariables,
       certsAndProxyConfig,

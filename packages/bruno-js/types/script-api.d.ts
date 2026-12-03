@@ -107,12 +107,15 @@ export interface Bru {
   cookies: CookieList;
   /**
    * Control the collection runner from a script: skip this request, stop the run, or choose
-   * the next request.
+   * the next request. In a run with several iterations, read which one it is on and the row of
+   * the data file that goes with it.
    *
    * @example
    * if (!bru.getEnvVar('token')) {
    *   bru.runner.skipRequest();
    * }
+   * @example
+   * req.setBody({ username: bru.runner.iterationData.get('username') });
    * @category Runner
    */
   runner: Runner;
@@ -168,8 +171,9 @@ export interface Bru {
   /**
    * Interpolate the `{{variables}}` in a string, or in every string of an object.
    *
-   * Variables resolve as in a request: a runtime variable wins over a request, folder,
-   * environment, collection or global one. `{{process.env.NAME}}` reads the process environment.
+   * Variables resolve as in a request: a runtime variable wins over a value of the collection
+   * run's data file, which wins over a request, folder, environment, collection or global
+   * variable. `{{process.env.NAME}}` reads the process environment.
    *
    * @param strOrObj - A string, or an object to interpolate a copy of.
    * @returns The interpolated string or object.
@@ -1212,7 +1216,7 @@ export interface CookieList {
 }
 
 /**
- * A function the collection runner offers a script, through `bru.runner`.
+ * What the collection runner offers a script, through `bru.runner`.
  *
  * @category bru
  */
@@ -1228,9 +1232,23 @@ export interface Runner {
   stopExecution(): void;
   /**
    * Run the request with this name
-   * next in a collection run, instead of the next one in order. `null` ends the run.
+   * next in a collection run, instead of the next one in order. `null` ends the iteration: the run
+   * moves on to its next iteration, or ends after the last one.
    */
   setNextRequest(requestName: string | null): void;
+  /**
+   * The iteration the collection run is on, counted from 0.
+   */
+  iterationIndex: number;
+  /**
+   * The number of iterations of the collection run.
+   */
+  totalIterations: number;
+  /**
+   * The row of the run's data file for this iteration.
+   * It is empty when the run has no data file.
+   */
+  iterationData: IterationData;
 }
 
 /**
@@ -1878,6 +1896,32 @@ export interface Cookie {
    * cookie. In Safe Mode a date arrives as an ISO string.
    */
   expires?: string | Date;
+}
+
+/**
+ * The row of its data file a collection run is on, through `bru.runner.iterationData`.
+ *
+ * @category bru
+ */
+export interface IterationData {
+  /**
+   * Get the row's value for a column, or the whole row when
+   * called without a column name.
+   */
+  get(key?: string): any;
+  /**
+   * Check whether the row has a column.
+   */
+  has(key: string): boolean;
+  /**
+   * Get the row as JSON text.
+   */
+  stringify(): string;
+  /**
+   * Remove a column from the row for the rest of the
+   * iteration. The next iteration reads its row afresh.
+   */
+  unset(key: string): void;
 }
 
 /**

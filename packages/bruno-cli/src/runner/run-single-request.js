@@ -113,7 +113,8 @@ const runSingleRequest = async function (
   runSingleRequestByPathname,
   globalEnvVars = {},
   persistPaths = {},
-  runAbortSignal = null
+  runAbortSignal = null,
+  runnerIteration = null
 ) {
   const syncVariableUpdates = (result, currentRequest) => {
     if (!result) return;
@@ -184,6 +185,8 @@ const runSingleRequest = async function (
     request.globalEnvironmentVariables = globalEnvVars;
     // Expose the active global environment name via bru.getGlobalEnvName()
     request.globalEnvironmentName = globalEnvVars?.__name__;
+    // Read by scripts through bru.runner and by {{variable}} interpolation
+    request.runnerIteration = runnerIteration;
 
     // Detect prompt variables before proceeding
     const promptVars = extractPromptVariablesForRequest({ request, collection, envVariables, runtimeVariables, processEnvVars, brunoConfig });
@@ -236,7 +239,8 @@ const runSingleRequest = async function (
       globalEnvVars,
       collectionVariables: request.collectionVariables || {},
       folderVariables: request.folderVariables || {},
-      requestVariables: request.requestVariables || {}
+      requestVariables: request.requestVariables || {},
+      iterationData: request.runnerIteration?.data
     };
     const rawClientCertificates = get(brunoConfig, 'clientCertificates');
     const rawProxyConfig = get(brunoConfig, 'proxy', {});
@@ -611,7 +615,8 @@ const runSingleRequest = async function (
           processEnvVars,
           collectionVariables: request.collectionVariables || {},
           folderVariables: request.folderVariables || {},
-          requestVariables: request.requestVariables || {}
+          requestVariables: request.requestVariables || {},
+          iterationData: request.runnerIteration?.data
         };
 
         const accessTokenUrl = request.oauth2.accessTokenUrl ? interpolateString(request.oauth2.accessTokenUrl, oauth2InterpolationOptions) : undefined;

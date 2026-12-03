@@ -28,6 +28,7 @@ const interpolateVars = require('./interpolate-vars');
 const { applyCollectionVarsToCollectionRoot } = require('./apply-collection-vars');
 const { makeAxiosInstance, completeOpenHop } = require('./axios-instance');
 const { refreshExplicitHeaderNames } = require('@usebruno/common');
+const { resolveIterationCount, createRunnerIteration } = require('@usebruno/common/runner');
 const { resolveInheritedSettings } = require('../../utils/collection');
 const { cancelTokens, saveCancelToken, deleteCancelToken } = require('../../utils/cancel-token');
 const { uuid, safeStringifyJSON, safeParseJSON, parseDataFromResponse, parseDataFromRequest, isBinaryRequestBody } = require('../../utils/common');
@@ -47,6 +48,7 @@ const { registerWsEventHandlers } = require('./ws-event-handlers');
 const { getCertsAndProxyConfig, buildCertsAndProxyConfig } = require('./cert-utils');
 const { easterEggResponse } = require('../../utils/woof');
 const { createRunnerExchangeEmitters } = require('./runner-exchange');
+const { loadRunnerDataFile } = require('./runner-data-file');
 const { saveRunnerResponseBody } = require('../../services/runner-exchange');
 const { buildFormUrlEncodedPayload, isFormData, getMediaType, extractBoundaryFromContentType } = require('@usebruno/common').utils;
 
@@ -770,7 +772,7 @@ const registerNetworkIpc = (mainWindow) => {
     return scriptResult;
   };
 
-  const runRequest = async ({ item, collection, envVars, processEnvVars, runtimeVariables, runInBackground = false, callerBru = null, parentExecutionMode = null, parentRunnerEventData = null, parentRequestUid = null, parentUnresolvedVariables = null }) => {
+  const runRequest = async ({ item, collection, envVars, processEnvVars, runtimeVariables, runInBackground = false, callerBru = null, parentExecutionMode = null, parentRunnerEventData = null, parentRequestUid = null, parentUnresolvedVariables = null, runnerIteration = null }) => {
     const collectionUid = collection.uid;
     const collectionPath = collection.pathname;
     const cancelTokenUid = uuid();
@@ -828,7 +830,7 @@ const registerNetworkIpc = (mainWindow) => {
           const startedAt = Date.now();
           let res, err;
           try {
-            res = await runRequest({ item: _item, collection, envVars, processEnvVars, runtimeVariables, runInBackground: true, callerBru, parentExecutionMode, parentRunnerEventData, parentRequestUid: requestUid, parentUnresolvedVariables: unresolvedVariables });
+            res = await runRequest({ item: _item, collection, envVars, processEnvVars, runtimeVariables, runInBackground: true, callerBru, parentExecutionMode, parentRunnerEventData, parentRequestUid: requestUid, parentUnresolvedVariables: unresolvedVariables, runnerIteration });
           } catch (e) {
             err = e;
           }
@@ -906,6 +908,9 @@ const registerNetworkIpc = (mainWindow) => {
 
     const abortController = new AbortController();
     const request = await prepareRequest(item, collection, abortController);
+    if (runnerIteration) {
+      request.runnerIteration = runnerIteration;
+    }
     if (!runInBackground || parentUnresolvedVariables) {
       unresolvedVariables = trackUnresolvedVariables(request, parentUnresolvedVariables);
     }
@@ -1465,8 +1470,10 @@ const registerNetworkIpc = (mainWindow) => {
   // handler for fetch-gql-schema
   ipcMain.handle('fetch-gql-schema', fetchGqlSchemaHandler);
 
+  ipcMain.handle('renderer:load-runner-data-file', (event, filePath) => loadRunnerDataFile(filePath));
+
   ipcMain.handle(
-    'renderer:run-collection-folder', async (event, folder, collection, environment, runtimeVariables, recursive, delay, tags, selectedRequestUids) => {
+    'renderer:run-collection-folder', async (event, folder, collection, environment, runtimeVariables, recursive, delay, tags, selectedRequestUids, iterations) => {
       const collectionUid = collection.uid;
       const collectionPath = collection.pathname;
       const folderUid = folder ? folder.uid : null;
@@ -1482,6 +1489,9 @@ const registerNetworkIpc = (mainWindow) => {
       // Tracks the outer runner item currently executing so a nested bru.runRequest
       // can route its oauth2 timeline entry back to this item.
       let currentRunnerEventData = null;
+      const iterationRows = Array.isArray(iterations?.rows) ? iterations.rows : [];
+      const totalIterations = resolveIterationCount(iterations?.count, iterationRows.length);
+      let runnerIteration = createRunnerIteration(iterationRows, 0, totalIterations);
 
       const abortController = new AbortController();
       saveCancelToken(cancelTokenUid, abortController);
@@ -1549,7 +1559,8 @@ const registerNetworkIpc = (mainWindow) => {
                 runtimeVariables,
                 runInBackground: true,
                 parentExecutionMode: 'runner',
-                parentRunnerEventData: currentRunnerEventData
+                parentRunnerEventData: currentRunnerEventData,
+                runnerIteration
               });
             } catch (e) {
               err = e;
@@ -1602,7 +1613,8 @@ const registerNetworkIpc = (mainWindow) => {
         isRecursive: recursive,
         collectionUid,
         folderUid,
-        cancelTokenUid
+        cancelTokenUid,
+        totalIterations
       });
 
       try {
@@ -1660,7 +1672,18 @@ const registerNetworkIpc = (mainWindow) => {
           }
         };
 
-        while (currentRequestIndex < folderRequests.length) {
+        // Starts the next iteration once the current one has run its last request.
+        const startNextIteration = () => {
+          if (!folderRequests.length || runnerIteration.index + 1 >= totalIterations) {
+            return false;
+          }
+          runnerIteration = createRunnerIteration(iterationRows, runnerIteration.index + 1, totalIterations);
+          currentRequestIndex = 0;
+          nJumps = 0;
+          return true;
+        };
+
+        while (currentRequestIndex < folderRequests.length || startNextIteration()) {
           throwIfRunCancelled();
 
           stopRunnerExecution = false;
@@ -1671,7 +1694,8 @@ const registerNetworkIpc = (mainWindow) => {
           const eventData = {
             collectionUid,
             folderUid,
-            itemUid
+            itemUid,
+            iterationIndex: runnerIteration.index
           };
           currentRunnerEventData = eventData;
 
@@ -1739,6 +1763,7 @@ const registerNetworkIpc = (mainWindow) => {
 
           const request = await prepareRequest(item, collection, abortController);
           request.__bruno__executionMode = 'runner';
+          request.runnerIteration = runnerIteration;
 
           const promptVars = await extractPromptVariablesForRequest({ request, collection, envVars, runtimeVariables, processEnvVars });
 
@@ -2198,7 +2223,9 @@ const registerNetworkIpc = (mainWindow) => {
               throw new Error('Too many jumps, possible infinite loop');
             }
             if (nextRequestName === null) {
-              break;
+              // Ends this iteration only: the loop condition starts the next one, if any.
+              currentRequestIndex = folderRequests.length;
+              continue;
             }
             const nextRequestIdx = folderRequests.findIndex((request) => request.name === nextRequestName);
             if (nextRequestIdx >= 0) {

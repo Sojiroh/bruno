@@ -7,6 +7,7 @@ const buildCombinedVars = ({
   envVars,
   folderVariables,
   requestVariables,
+  iterationData,
   runtimeVariables,
   processEnvVars,
   promptVariables
@@ -17,6 +18,7 @@ const buildCombinedVars = ({
   collectionVariables = collectionVariables || {};
   folderVariables = folderVariables || {};
   requestVariables = requestVariables || {};
+  iterationData = iterationData || {};
   promptVariables = promptVariables || {};
 
   // we clone envVars because we don't want to modify the original object
@@ -40,6 +42,7 @@ const buildCombinedVars = ({
     ...envVars,
     ...folderVariables,
     ...requestVariables,
+    ...iterationData,
     ...runtimeVariables,
     ...promptVariables,
     process: {

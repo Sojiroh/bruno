@@ -1,4 +1,5 @@
 import {
+  ElectronApplication,
   Locator,
   Page,
   expect,
@@ -14,6 +15,7 @@ import {
 import { buildSandboxLocators } from './collection/settings';
 import { buildTimelineLocators } from './response/timeline';
 import { parseDurationMs } from '../utils/helpers';
+import { mockBrowseFiles } from './request/body';
 
 const buildLocators = (page: Page) => ({
   sidebar: buildSidebarLocators(page),
@@ -52,6 +54,10 @@ export const buildRunnerLocators = (page: Page) => ({
   requestItem: (name: string) => runnerConfigItem(page, name),
   requestDragHandle: (name: string) => runnerConfigItem(page, name).getByTestId('runner-request-drag-handle'),
   delayInput: () => page.getByTestId('runner-delay-input'),
+  iterationCountInput: () => page.getByTestId('runner-iteration-count-input'),
+  dataFileSelectButton: () => page.getByTestId('runner-data-file-select'),
+  dataFile: () => page.getByTestId('runner-data-file'),
+  iterationTitles: () => page.getByTestId('runner-iteration-title'),
   resultItems: () => page.getByTestId('runner-result-item'),
   resultsResetButton: () => page.getByTestId('runner-reset-button'),
   resultStatus: () => page.getByTestId('runner-result-status'),
@@ -287,6 +293,22 @@ export const openRunnerTab = async (page: Page, collectionName: string) => {
     // Wait for the config panel to load
     const locators = buildRunnerLocators(page);
     await locators.configPanel().waitFor({ state: 'visible', timeout: 10000 });
+  });
+};
+
+/**
+ * Picks the runner's data file through the native file dialog, which is mocked to return `filePath`.
+ * @param page - The Playwright page object
+ * @param electronApp - The Electron app the page belongs to
+ * @param filePath - Absolute path of the CSV or JSON data file
+ * @returns void
+ */
+export const selectRunnerDataFile = async (page: Page, electronApp: ElectronApplication, filePath: string) => {
+  await test.step(`Select runner data file "${filePath}"`, async () => {
+    const locators = buildRunnerLocators(page);
+    await mockBrowseFiles(electronApp, [filePath]);
+    await locators.dataFileSelectButton().click();
+    await expect(locators.dataFile()).toBeVisible();
   });
 };
 

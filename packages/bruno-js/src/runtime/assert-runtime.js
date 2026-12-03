@@ -362,6 +362,7 @@ const evaluateRhsOperand = (rhsOperand, operator, context, runtime, onUnresolved
     collectionVariables: context.bru.collectionVariables,
     folderVariables: context.bru.folderVariables,
     requestVariables: context.bru.requestVariables,
+    iterationData: context.bru.iterationData,
     runtimeVariables: context.bru.runtimeVariables,
     envVariables: context.bru.envVariables,
     processEnvVars: context.bru.processEnvVars,
@@ -431,6 +432,7 @@ class AssertRuntime {
       requestVariables,
       globalEnvironmentVariables,
       globalEnvironmentName: request?.globalEnvironmentName,
+      runnerIteration: request?.runnerIteration,
       promptVariables,
       certsAndProxyConfig,
       requestUrl: request?.url,
@@ -452,6 +454,7 @@ class AssertRuntime {
       ...folderVariables,
       ...requestVariables,
       ...oauth2CredentialVariables,
+      ...bru.iterationData,
       ...runtimeVariables,
       ...processEnvVars,
       ...bruContext

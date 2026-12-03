@@ -1,0 +1,26 @@
+info:
+  name: create-user
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: http://localhost:8081/api/echo/json
+  body:
+    type: json
+    data: |-
+      {"name": "{{name}}", "job": "{{job}}"}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const row = bru.runner.iterationData.get();
+        const iteration = `iteration ${bru.runner.iterationIndex + 1} of ${bru.runner.totalIterations}`;
+
+        test(`${iteration}: ${row.name || 'no data'}`, function() {
+          if (bru.runner.iterationData.has('name')) {
+            expect(res.body.name).to.equal(row.name);
+            expect(res.body.job).to.equal(row.job);
+          }
+        });

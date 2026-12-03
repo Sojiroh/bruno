@@ -1,0 +1,17 @@
+meta {
+  name: first
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{host}}/first
+  body: none
+  auth: none
+}
+
+script:post-response {
+  if (bru.runner.iterationData.get('name') === 'Smith, Jane') {
+    bru.runner.setNextRequest(null);
+  }
+}

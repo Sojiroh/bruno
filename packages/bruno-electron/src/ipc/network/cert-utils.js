@@ -60,6 +60,7 @@ const getCertsAndProxyConfig = async ({
     envVars,
     folderVariables,
     requestVariables,
+    iterationData: request.runnerIteration?.data,
     runtimeVariables,
     promptVariables,
     processEnvVars
@@ -197,6 +198,7 @@ const buildCertsAndProxyConfig = async ({
     envVars,
     folderVariables,
     requestVariables,
+    iterationData: request?.runnerIteration?.data,
     runtimeVariables,
     promptVariables,
     processEnvVars

@@ -113,6 +113,12 @@ const Wrapper = styled.div`
     font-weight: 600;
   }
 
+  .runner-iteration-title {
+    font-size: ${(props) => props.theme.font.size.sm};
+    font-weight: 600;
+    color: ${(props) => props.theme.colors.text.muted};
+  }
+
   .runner-section {
     font-size: ${(props) => props.theme.font.size.sm};
 

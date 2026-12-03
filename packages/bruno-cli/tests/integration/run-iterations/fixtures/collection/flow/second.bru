@@ -1,0 +1,15 @@
+meta {
+  name: second
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{host}}/second?iteration={{iteration}}
+  body: none
+  auth: none
+}
+
+script:pre-request {
+  bru.setVar('iteration', `${bru.runner.iterationIndex + 1} of ${bru.runner.totalIterations}`);
+}

@@ -192,6 +192,47 @@ const addBruShimToContext = (vm, bru) => {
   vm.setProp(bruRunnerObject, 'setNextRequest', runnerSetNextRequest);
   runnerSetNextRequest.dispose();
 
+  // Read on access, like the functions above, so that building the shim needs no `bru.runner`.
+  vm.defineProp(bruRunnerObject, 'iterationIndex', {
+    enumerable: true,
+    get: () => vm.newNumber(bru.runner.iterationIndex)
+  });
+
+  vm.defineProp(bruRunnerObject, 'totalIterations', {
+    enumerable: true,
+    get: () => vm.newNumber(bru.runner.totalIterations)
+  });
+
+  const bruIterationDataObject = vm.newObject();
+
+  // A script may call get() without a column name, which reaches the host as no handle at all.
+  const iterationDataGet = vm.newFunction('get', function (key) {
+    return marshallToVm(bru.runner.iterationData.get(key ? vm.dump(key) : undefined), vm);
+  });
+  vm.setProp(bruIterationDataObject, 'get', iterationDataGet);
+  iterationDataGet.dispose();
+
+  const iterationDataHas = vm.newFunction('has', function (key) {
+    return marshallToVm(bru.runner.iterationData.has(vm.dump(key)), vm);
+  });
+  vm.setProp(bruIterationDataObject, 'has', iterationDataHas);
+  iterationDataHas.dispose();
+
+  const iterationDataStringify = vm.newFunction('stringify', function () {
+    return marshallToVm(bru.runner.iterationData.stringify(), vm);
+  });
+  vm.setProp(bruIterationDataObject, 'stringify', iterationDataStringify);
+  iterationDataStringify.dispose();
+
+  const iterationDataUnset = vm.newFunction('unset', function (key) {
+    bru.runner.iterationData.unset(vm.dump(key));
+  });
+  vm.setProp(bruIterationDataObject, 'unset', iterationDataUnset);
+  iterationDataUnset.dispose();
+
+  vm.setProp(bruRunnerObject, 'iterationData', bruIterationDataObject);
+  bruIterationDataObject.dispose();
+
   let visualize = vm.newFunction('visualize', function (htmlString) {
     bru.visualize(vm.dump(htmlString));
   });

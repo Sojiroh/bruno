@@ -49,6 +49,7 @@ class VarsRuntime {
       globalEnvironmentVariables,
       globalEnvironmentName: request?.globalEnvironmentName,
       oauth2CredentialVariables,
+      runnerIteration: request?.runnerIteration,
       promptVariables,
       certsAndProxyConfig,
       requestUrl: request?.url,

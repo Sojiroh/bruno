@@ -3,8 +3,8 @@ const fs = require('fs');
 const { setTimeout } = require('node:timers/promises');
 const chalk = require('chalk');
 const path = require('path');
-const { forOwn, cloneDeep } = require('lodash');
-const { getRunnerSummary } = require('@usebruno/common/runner');
+const { forOwn, cloneDeep, groupBy } = require('lodash');
+const { getRunnerSummary, parseIterationData, resolveIterationCount, createRunnerIteration } = require('@usebruno/common/runner');
 const { exists, stripExtension, isSafeFileName } = require('../utils/filesystem');
 const { runSingleRequest } = require('../runner/run-single-request');
 const { isRequestTagsIncluded, HttpVersionMode, HTTP_VERSION_MODES } = require('@usebruno/common');
@@ -101,6 +101,15 @@ const printRunSummary = (results, { unsupportedCount = 0 } = {}) => {
   }
 
   return summary;
+};
+
+const groupResultsByIteration = (results) => {
+  const resultsByIteration = groupBy(results, (result) => result.iterationIndex ?? 0);
+  return Object.entries(resultsByIteration).map(([iterationIndex, iterationResults]) => ({
+    iterationIndex: Number(iterationIndex),
+    results: iterationResults,
+    summary: getRunnerSummary(iterationResults)
+  }));
 };
 
 const getJsSandboxRuntime = (sandbox) => {
@@ -256,6 +265,18 @@ const builder = async (yargs) => {
       type: 'number',
       description: 'Delay between each requests (in miliseconds)'
     })
+    .option('iteration-count', {
+      type: 'number',
+      description: 'Number of times to run the requests. Defaults to one run per row of the data file'
+    })
+    .option('csv-file-path', {
+      type: 'string',
+      description: 'CSV file to iterate over: each row is one iteration, and its columns are available as variables'
+    })
+    .option('json-file-path', {
+      type: 'string',
+      description: 'JSON file (an array of objects) to iterate over: each object is one iteration, and its keys are available as variables'
+    })
     .option('tags', {
       type: 'string',
       description: 'Tags to include in the run, matched against a request\'s own tags and its folders\' tags'
@@ -305,6 +326,11 @@ const builder = async (yargs) => {
       'Run a request and write the results to results.html in html format and results.xml in junit format in the current directory'
     )
     .example('$0 run request.bru --tests-only', 'Run all requests that have a test')
+    .example('$0 run folder --iteration-count 3', 'Run all requests in a folder three times')
+    .example(
+      '$0 run folder --csv-file-path users.csv',
+      'Run all requests in a folder once per row of users.csv, with the columns of the row as variables'
+    )
     .example(
       '$0 run request.bru --cacert myCustomCA.pem',
       'Use a custom CA certificate in combination with the default truststore when validating the peer of this request.'
@@ -370,6 +396,9 @@ const handler = async function (argv) {
       noproxy,
       cacheSslSession,
       delay,
+      iterationCount,
+      csvFilePath,
+      jsonFilePath,
       tags: includeTags,
       excludeTags,
       verbose
@@ -412,6 +441,33 @@ const handler = async function (argv) {
         process.exit(constants.EXIT_STATUS.ERROR_GENERIC);
       }
     }
+
+    if (csvFilePath && jsonFilePath) {
+      console.error(chalk.red(`Use either --csv-file-path or --json-file-path, not both`));
+      process.exit(constants.EXIT_STATUS.ERROR_GENERIC);
+    }
+
+    if (iterationCount !== undefined && !(Number.isInteger(iterationCount) && iterationCount > 0)) {
+      console.error(chalk.red(`--iteration-count must be a whole number greater than 0`));
+      process.exit(constants.EXIT_STATUS.ERROR_GENERIC);
+    }
+
+    let iterationRows = [];
+    const dataFilePath = csvFilePath || jsonFilePath;
+    if (dataFilePath) {
+      const resolvedDataFilePath = path.resolve(collectionPath, dataFilePath);
+      if (!(await exists(resolvedDataFilePath))) {
+        console.error(chalk.red(`Data file not found: `) + chalk.dim(dataFilePath));
+        process.exit(constants.EXIT_STATUS.ERROR_FILE_NOT_FOUND);
+      }
+      try {
+        iterationRows = parseIterationData(fs.readFileSync(resolvedDataFilePath, 'utf8'), jsonFilePath ? 'json' : 'csv');
+      } catch (err) {
+        console.error(chalk.red(err.message));
+        process.exit(constants.EXIT_STATUS.ERROR_INVALID_FILE);
+      }
+    }
+    const totalIterations = resolveIterationCount(iterationCount, iterationRows.length);
 
     const runtimeVariables = {};
     let envVars = {};
@@ -807,7 +863,8 @@ const handler = async function (argv) {
         runDuration: 0,
         suitename: stripExtension(requestItem.pathname),
         name: requestItem.name,
-        path: relativePath
+        path: relativePath,
+        iterationIndex: runnerIteration.index
       };
     };
 
@@ -866,7 +923,8 @@ const handler = async function (argv) {
             runSingleRequestByPathname,
             globalEnvVars,
             persistPaths,
-            runAbortSignal
+            runAbortSignal,
+            runnerIteration
           );
           resolve(res?.response);
         }
@@ -879,7 +937,28 @@ const handler = async function (argv) {
     let nJumps = 0; // count the number of jumps to avoid infinite loops
     let isFirstRequest = true;
     const isValidDelay = !Number.isNaN(delay) && delay > 0;
-    while (currentRequestIndex < requestItems.length) {
+    let runnerIteration = createRunnerIteration(iterationRows, 0, totalIterations);
+
+    const logIterationStart = () => {
+      if (totalIterations > 1 && requestItems.length) {
+        console.log(chalk.bold(`\nIteration ${runnerIteration.index + 1} of ${totalIterations}`));
+      }
+    };
+
+    // Starts the next iteration once the current one has run its last request.
+    const startNextIteration = () => {
+      if (!requestItems.length || runnerIteration.index + 1 >= totalIterations) {
+        return false;
+      }
+      runnerIteration = createRunnerIteration(iterationRows, runnerIteration.index + 1, totalIterations);
+      currentRequestIndex = 0;
+      nJumps = 0;
+      logIterationStart();
+      return true;
+    };
+
+    logIterationStart();
+    while (currentRequestIndex < requestItems.length || startNextIteration()) {
       if (!isFirstRequest && isValidDelay && !runAbortSignal.aborted) {
         console.log(chalk.yellow(`Waiting for ${delay}ms or ${(delay / 1000).toFixed(3)}s before next request.`));
         await setTimeout(delay, undefined, { signal: runAbortSignal }).catch(() => {});
@@ -907,7 +986,8 @@ const handler = async function (argv) {
         runSingleRequestByPathname,
         globalEnvVars,
         persistPaths,
-        runAbortSignal
+        runAbortSignal,
+        runnerIteration
       );
 
       results.push({
@@ -915,7 +995,8 @@ const handler = async function (argv) {
         runDuration: process.hrtime(start)[0] + process.hrtime(start)[1] / 1e9,
         suitename: stripExtension(pathname),
         name,
-        path: result.test?.filename || path.relative(collectionPath, pathname)
+        path: result.test?.filename || path.relative(collectionPath, pathname),
+        iterationIndex: runnerIteration.index
       });
 
       sanitizeResultsForReporter(results, {
@@ -987,7 +1068,9 @@ const handler = async function (argv) {
           process.exit(constants.EXIT_STATUS.ERROR_INFINITE_LOOP);
         }
         if (nextRequestName === null) {
-          break;
+          // Ends this iteration only: the loop condition starts the next one, if any.
+          currentRequestIndex = requestItems.length;
+          continue;
         }
         const nextRequestIdx = requestItems.findIndex((iter) => iter.name === nextRequestName);
         if (nextRequestIdx >= 0) {
@@ -1026,7 +1109,7 @@ const handler = async function (argv) {
       const reporters = {
         json: (path) => fs.writeFileSync(path, JSON.stringify(outputJson, null, 2)),
         junit: (path) => makeJUnitOutput(results, path),
-        html: (path) => makeHtmlOutput(outputJson, path, { runStartTime, runCompletionTime, environment: environmentName })
+        html: (path) => makeHtmlOutput(totalIterations > 1 ? groupResultsByIteration(results) : outputJson, path, { runStartTime, runCompletionTime, environment: environmentName })
       };
 
       for (const formatter of Object.keys(formats)) {

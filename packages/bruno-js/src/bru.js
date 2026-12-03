@@ -17,13 +17,29 @@ const assertValidVariableName = (key) => {
 };
 
 /**
- * A function the collection runner offers a script, through `bru.runner`.
+ * The row of its data file a collection run is on, through `bru.runner.iterationData`.
+ * @typedef {object} IterationData
+ * @property {(key?: string) => any} get - Get the row's value for a column, or the whole row when
+ *   called without a column name.
+ * @property {(key: string) => boolean} has - Check whether the row has a column.
+ * @property {() => string} stringify - Get the row as JSON text.
+ * @property {(key: string) => void} unset - Remove a column from the row for the rest of the
+ *   iteration. The next iteration reads its row afresh.
+ */
+
+/**
+ * What the collection runner offers a script, through `bru.runner`.
  * @typedef {object} Runner
  * @property {() => void} skipRequest - Skip sending this request in a collection run. It takes
  *   effect only in a pre-request script.
  * @property {() => void} stopExecution - End the collection run once this request is done.
  * @property {(requestName: string | null) => void} setNextRequest - Run the request with this name
- *   next in a collection run, instead of the next one in order. `null` ends the run.
+ *   next in a collection run, instead of the next one in order. `null` ends the iteration: the run
+ *   moves on to its next iteration, or ends after the last one.
+ * @property {number} iterationIndex - The iteration the collection run is on, counted from 0.
+ * @property {number} totalIterations - The number of iterations of the collection run.
+ * @property {IterationData} iterationData - The row of the run's data file for this iteration.
+ *   It is empty when the run has no data file.
  */
 
 /**
@@ -138,6 +154,7 @@ class Bru {
    * @property {object} [options.requestVariables={}] - Request-level variables
    * @property {object} [options.globalEnvironmentVariables={}] - Global environment variables
    * @property {object} [options.oauth2CredentialVariables={}] - OAuth2 credential variables
+   * @property {object} [options.runnerIteration] - The iteration a collection run is on: its `index`, the `total` and its data file row as `data`
    * @property {string} [options.collectionName] - Name of the collection
    * @property {object} [options.promptVariables={}] - Prompt variables
    * @property {object} [options.certsAndProxyConfig] - Configuration for bru.sendRequest (proxy, certs, TLS)
@@ -161,6 +178,7 @@ class Bru {
     globalEnvironmentVariables,
     globalEnvironmentName,
     oauth2CredentialVariables,
+    runnerIteration,
     collectionName,
     promptVariables,
     certsAndProxyConfig,
@@ -187,6 +205,8 @@ class Bru {
     this.globalEnvironmentName = globalEnvironmentName;
     /** @internal */
     this.oauth2CredentialVariables = oauth2CredentialVariables || {};
+    /** @internal */
+    this.iterationData = runnerIteration?.data || {};
     /** @internal */
     this.collectionPath = collectionPath;
     /** @internal */
@@ -255,12 +275,15 @@ class Bru {
     this.oauth2CredentialsToReset = [];
     /**
      * Control the collection runner from a script: skip this request, stop the run, or choose
-     * the next request.
+     * the next request. In a run with several iterations, read which one it is on and the row of
+     * the data file that goes with it.
      * @type {Runner}
      * @example
      * if (!bru.getEnvVar('token')) {
      *   bru.runner.skipRequest();
      * }
+     * @example
+     * req.setBody({ username: bru.runner.iterationData.get('username') });
      * @category Runner
      */
     this.runner = {
@@ -275,6 +298,16 @@ class Bru {
       setNextRequest: (nextRequest) => {
         /** @internal */
         this.nextRequest = nextRequest;
+      },
+      iterationIndex: runnerIteration?.index ?? 0,
+      totalIterations: runnerIteration?.total ?? 1,
+      iterationData: {
+        get: (key) => (key === undefined ? { ...this.iterationData } : this.iterationData[key]),
+        has: (key) => Object.hasOwn(this.iterationData, key),
+        stringify: () => JSON.stringify(this.iterationData),
+        unset: (key) => {
+          delete this.iterationData[key];
+        }
       }
     };
 
@@ -376,8 +409,9 @@ class Bru {
   /**
    * Interpolate the `{{variables}}` in a string, or in every string of an object.
    *
-   * Variables resolve as in a request: a runtime variable wins over a request, folder,
-   * environment, collection or global one. `{{process.env.NAME}}` reads the process environment.
+   * Variables resolve as in a request: a runtime variable wins over a value of the collection
+   * run's data file, which wins over a request, folder, environment, collection or global
+   * variable. `{{process.env.NAME}}` reads the process environment.
    * @param {string | object} strOrObj - A string, or an object to interpolate a copy of.
    * @returns {any} The interpolated string or object.
    * @example
@@ -396,6 +430,7 @@ class Bru {
       ...this.folderVariables,
       ...this.requestVariables,
       ...this.oauth2CredentialVariables,
+      ...this.iterationData,
       ...this.runtimeVariables,
       ...this.promptVariables,
       process: {

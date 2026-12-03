@@ -32,6 +32,7 @@ const INTERNAL_MEMBERS = {
     'globalEnvironmentVariables',
     'globalEnvironmentName',
     'oauth2CredentialVariables',
+    'iterationData',
     'collectionPath',
     'collectionName',
     'scriptedRequestEntries',

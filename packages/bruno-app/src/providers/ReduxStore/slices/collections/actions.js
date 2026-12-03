@@ -829,7 +829,7 @@ export const cancelRunnerExecution = (cancelTokenUid) => (dispatch) => {
 };
 
 export const runCollectionFolder
-  = (collectionUid, folderUid, recursive, delay, tags, selectedRequestUids) => (dispatch, getState) => {
+  = (collectionUid, folderUid, recursive, delay, tags, selectedRequestUids, iterations) => (dispatch, getState) => {
     const state = getState();
     const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
     const collection = findCollectionByUid(state.collections.collections, collectionUid);
@@ -877,7 +877,8 @@ export const runCollectionFolder
           recursive,
           delay,
           tags,
-          selectedRequestUids
+          selectedRequestUids,
+          iterations
         )
         .then(resolve)
         .catch((err) => {
@@ -3074,6 +3075,12 @@ export const browseFiles = (filters, properties) => (_dispatch, _getState) => {
   });
 };
 
+export const loadRunnerDataFile = (filePath) => (_dispatch, _getState) => {
+  const { ipcRenderer } = window;
+
+  return ipcRenderer.invoke('renderer:load-runner-data-file', filePath);
+};
+
 export const exportCollectionToPostman = (location, fileName, content, overwrite = false) => (_dispatch, _getState) => {
   const { ipcRenderer } = window;
 
@@ -3735,13 +3742,15 @@ export const showInFolder = (collectionPath) => () => {
 };
 
 export const updateRunnerConfiguration
-  = (collectionUid, selectedRequestItems, requestItemsOrder, delay) => (dispatch) => {
+  = (collectionUid, selectedRequestItems, requestItemsOrder, delay, iterationCount, dataFile) => (dispatch) => {
     dispatch(
       _updateRunnerConfiguration({
         collectionUid,
         selectedRequestItems,
         requestItemsOrder,
-        delay
+        delay,
+        iterationCount,
+        dataFile
       })
     );
   };

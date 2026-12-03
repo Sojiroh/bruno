@@ -1,16 +1,19 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import path from 'utils/common/path';
 import { useDispatch } from 'react-redux';
+import toast from 'react-hot-toast';
 import useClearStoredRunnerExchanges from 'hooks/useClearStoredRunnerExchanges';
 import { get } from 'lodash';
-import { runCollectionFolder, cancelRunnerExecution, mountCollection, updateRunnerConfiguration } from 'providers/ReduxStore/slices/collections/actions';
+import { runCollectionFolder, cancelRunnerExecution, mountCollection, updateRunnerConfiguration, loadRunnerDataFile } from 'providers/ReduxStore/slices/collections/actions';
 import { resetCollectionRunner } from 'providers/ReduxStore/slices/collections';
 import { findItemInCollection, getTotalRequestCountInCollection, areItemsLoading, getEffectiveTagsByItemUid } from 'utils/collections';
+import { formatIpcError } from 'utils/common/error';
 import { IconRefresh, IconPlayerStop, IconCircleCheck, IconCircleX, IconCircleOff, IconCheck, IconX, IconRun, IconExternalLink, IconReload } from '@tabler/icons';
 import useOverflowCollapse from 'hooks/useOverflowCollapse';
 import ResponsePane from './ResponsePane';
 import StyledWrapper from './StyledWrapper';
 import RunnerTags from './RunnerTags/index';
+import RunnerIterations from './RunnerIterations';
 import RunnerFilter from './RunnerFilter';
 import RunConfigurationPanel from './RunConfigurationPanel';
 import Button from 'ui/Button/index';
@@ -73,6 +76,8 @@ export default function RunnerResults({ collection }) {
   const dispatch = useDispatch();
   const [selectedItem, setSelectedItem] = useState(null);
   const [delay, setDelay] = useState(null);
+  const [iterationCount, setIterationCount] = useState(() => get(collection, 'runnerConfiguration.iterationCount', ''));
+  const [dataFile, setDataFile] = useState(() => get(collection, 'runnerConfiguration.dataFile', null));
   const [activeFilter, setActiveFilter] = useState('all');
   const [selectedRequestItems, setSelectedRequestItems] = useState([]);
   const toolbarRef = useOverflowCollapse(TOOLBAR_LEVELS);
@@ -185,22 +190,41 @@ export default function RunnerResults({ collection }) {
     }));
   };
 
+  // The data file is read afresh for every run, so a run picks up the edits made to it since the last one.
+  const loadIterations = async (count, file) => {
+    try {
+      const rows = file ? await dispatch(loadRunnerDataFile(file.path)) : [];
+      return { count: Number(count) || null, rows };
+    } catch (error) {
+      toast.error(formatIpcError(error) || 'Failed to read the data file');
+      return null;
+    }
+  };
+
   const runCollection = async () => {
+    const iterations = await loadIterations(iterationCount, dataFile);
+    if (!iterations) {
+      return;
+    }
     shouldAutoScrollRef.current = true;
     lastScrollTopRef.current = 0;
     const savedOrder = get(collection, 'runnerConfiguration.requestItemsOrder', selectedRequestItems);
-    dispatch(updateRunnerConfiguration(collection.uid, selectedRequestItems, savedOrder, delay));
+    dispatch(updateRunnerConfiguration(collection.uid, selectedRequestItems, savedOrder, delay, iterationCount, dataFile));
     await clearStoredRunnerExchanges();
-    dispatch(runCollectionFolder(collection.uid, null, true, Number(delay), tags, selectedRequestItems));
+    dispatch(runCollectionFolder(collection.uid, null, true, Number(delay), tags, selectedRequestItems, iterations));
   };
 
   const runAgain = async () => {
+    // Get the saved configuration to determine what to run
+    const savedConfiguration = get(collection, 'runnerConfiguration', null);
+    const iterations = await loadIterations(savedConfiguration?.iterationCount, savedConfiguration?.dataFile);
+    if (!iterations) {
+      return;
+    }
     ensureCollectionIsMounted();
     shouldAutoScrollRef.current = true;
     lastScrollTopRef.current = 0;
     isReRunningRef.current = true;
-    // Get the saved configuration to determine what to run
-    const savedConfiguration = get(collection, 'runnerConfiguration', null);
     const savedSelectedItems = savedConfiguration?.selectedRequestItems || [];
     const savedDelay = savedConfiguration?.delay !== undefined ? savedConfiguration.delay : delay;
     await clearStoredRunnerExchanges();
@@ -211,7 +235,8 @@ export default function RunnerResults({ collection }) {
         true,
         Number(savedDelay),
         tags,
-        savedSelectedItems
+        savedSelectedItems,
+        iterations
       )
     );
   };
@@ -225,6 +250,8 @@ export default function RunnerResults({ collection }) {
       })
     );
     setDelay(null);
+    setIterationCount('');
+    setDataFile(null);
   };
 
   const cancelExecution = () => {
@@ -279,6 +306,17 @@ export default function RunnerResults({ collection }) {
                 data-testid="runner-delay-input"
                 value={delay}
                 onChange={(e) => setDelay(e.target.value)}
+              />
+            </div>
+
+            {/* Iterations */}
+            <div className="runner-section-title mt-6">Iterations</div>
+            <div className="runner-section mt-2">
+              <RunnerIterations
+                iterationCount={iterationCount}
+                onIterationCountChange={setIterationCount}
+                dataFile={dataFile}
+                onDataFileChange={setDataFile}
               />
             </div>
 
@@ -403,9 +441,17 @@ export default function RunnerResults({ collection }) {
 
           {/* Items list */}
           <div className="overflow-y-auto flex-1 " ref={runnerBodyRef} onScroll={handleRunnerBodyScroll}>
-            {filteredItems.map((item) => {
+            {filteredItems.map((item, index) => {
+              const startsIteration = runnerInfo.totalIterations > 1
+                && item.iterationIndex !== filteredItems[index - 1]?.iterationIndex;
+
               return (
-                <div key={item.uid}>
+                <div key={item.requestUid}>
+                  {startsIteration ? (
+                    <div className="runner-iteration-title mt-4" data-testid="runner-iteration-title">
+                      Iteration {item.iterationIndex + 1} of {runnerInfo.totalIterations}
+                    </div>
+                  ) : null}
                   <div className="item-path mt-2" data-testid="runner-result-item">
                     <div className="flex items-center">
                       <span>

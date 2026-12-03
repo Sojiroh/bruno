@@ -2,7 +2,7 @@ const { interpolate } = require('@usebruno/common');
 
 const interpolateString = (
   str,
-  { envVariables = {}, runtimeVariables = {}, processEnvVars = {}, collectionVariables = {}, folderVariables = {}, requestVariables = {}, globalEnvironmentVariables = {}, onUnresolved }
+  { envVariables = {}, runtimeVariables = {}, processEnvVars = {}, collectionVariables = {}, folderVariables = {}, requestVariables = {}, iterationData = {}, globalEnvironmentVariables = {}, onUnresolved }
 ) => {
   if (!str || !str.length || typeof str !== 'string') {
     return str;
@@ -14,6 +14,7 @@ const interpolateString = (
     ...envVariables,
     ...folderVariables,
     ...requestVariables,
+    ...iterationData,
     ...runtimeVariables,
     process: {
       env: {
